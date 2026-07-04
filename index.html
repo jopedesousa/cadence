@@ -515,9 +515,9 @@ a.card {
   //   Spotify:  https://developer.spotify.com/dashboard  (Client ID + Client Secret)
   //   Songkick: https://www.songkick.com/api_key_requests/new
 
-  const LASTFM_API_KEY = 8fc74a20c12323af30c989967184a326;
-  const SPOTIFY_CLIENT_ID = 7c48bcba506647d4a4ee7a2ca03bedb3;
-  const SPOTIFY_CLIENT_SECRET = bf36f0782c7d4ac583a9a50227b0fdf8;
+  const LASTFM_API_KEY = '8fc74a20c12323af30c989967184a326';
+  const SPOTIFY_CLIENT_ID = '7c48bcba506647d4a4ee7a2ca03bedb3';
+  const SPOTIFY_CLIENT_SECRET = 'bf36f0782c7d4ac583a9a50227b0fdf8';
   const SONGKICK_API_KEY = 'YOUR_SONGKICK_API_KEY_HERE';
 
   // Songkick metro area ID for Greater London (used to filter concerts to London).
@@ -775,6 +775,7 @@ a.card {
    */
   async function fetchAndDisplayData() {
     setLoading(true);
+    const scanWarnings = new Set();
 
     try {
       const artists = await getCombinedArtistList();
@@ -789,10 +790,12 @@ a.card {
           const [releases, concerts] = await Promise.all([
             fetchNewReleases(artist).catch(err => {
               console.warn(`Skipping releases for "${artist}":`, err);
+              scanWarnings.add('Spotify (new releases)');
               return [];
             }),
             fetchLondonConcerts(artist).catch(err => {
               console.warn(`Skipping concerts for "${artist}":`, err);
+              scanWarnings.add('Songkick (concerts)');
               return [];
             })
           ]);
@@ -807,7 +810,7 @@ a.card {
       albums.sort((a, b) => new Date(b.releaseDate) - new Date(a.releaseDate));
       concerts.sort((a, b) => new Date(a.date) - new Date(b.date));
 
-      renderFeed(albums, concerts);
+      renderFeed(albums, concerts, scanWarnings);
 
     } catch (err) {
       console.error('Scan failed:', err);
@@ -875,16 +878,29 @@ a.card {
    * Renders the aggregated, sorted albums and concerts into the #feed
    * container as two labelled groups (whichever groups actually have
    * results). Falls back to the existing empty-state message if there's
-   * nothing to show at all.
+   * nothing to show at all. If any data sources failed for every artist
+   * (e.g. a blocked/CORS-restricted API call), that's surfaced as a visible
+   * note rather than only being logged to the console.
    * @param {Array} albums - from fetchNewReleases(), already sorted newest-first
    * @param {Array} concerts - from fetchLondonConcerts(), already sorted soonest-first
+   * @param {Set<string>} [warnings] - names of sources that failed for at least one artist
    */
-  function renderFeed(albums, concerts) {
+  function renderFeed(albums, concerts, warnings) {
     const feedEl = document.getElementById('feed');
     if (!feedEl) return;
 
+    const warningHtml = (warnings && warnings.size)
+      ? `<div class="feed-empty" style="margin-top: ${(albums.length || concerts.length) ? '16px' : '0'};">
+           Heads up: couldn't reach ${escapeHtml([...warnings].join(' and '))} for one or more artists.
+           Open your browser's console (F12) for the full error — this is often a CORS or invalid-key issue.
+         </div>`
+      : '';
+
     if (!albums.length && !concerts.length) {
       showFeedMessage('No new releases or London gigs found for your artists right now. Check back soon.');
+      if (warningHtml) {
+        feedEl.insertAdjacentHTML('beforeend', warningHtml);
+      }
       return;
     }
 
@@ -900,6 +916,8 @@ a.card {
       html += `<div class="feed-section-title"${spacer}>London gigs</div>`;
       html += concerts.map(buildConcertCardHtml).join('');
     }
+
+    html += warningHtml;
 
     feedEl.innerHTML = html;
   }
