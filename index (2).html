@@ -1,0 +1,967 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Cadence</title>
+<link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,wght@0,300;0,400;0,500;0,600;1,300&family=DM+Serif+Display:ital@0;1&display=swap" rel="stylesheet">
+<style>
+/* ─── DESIGN SYSTEM (shared with VINYL) ─── */
+:root {
+  --bg: #fafaf8;
+  --bg2: #f2f2ef;
+  --bg3: #e8e8e4;
+  --surface: #ffffff;
+  --border: #deded8;
+  --text: #1a1a18;
+  --text2: #3d3d38;
+  --text3: #6e6e68;
+  --text4: #a8a8a0;
+  --accent: #1a1a18;
+  --accent2: #c8a96e;
+  --green: #4a7c59;
+  --red: #c0392b;
+  --radius: 12px;
+  --radius-sm: 8px;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { -webkit-font-smoothing: antialiased; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: 'DM Sans', -apple-system, sans-serif;
+  font-size: 14px;
+  line-height: 1.5;
+  min-height: 100vh;
+}
+
+/* ─── SHELL ─── */
+.content {
+  max-width: 760px;
+  margin: 0 auto;
+  padding: 48px 24px 80px;
+}
+
+/* ─── HEADER ─── */
+.radar-header { margin-bottom: 36px; }
+.radar-wordmark {
+  font-family: 'DM Serif Display', serif;
+  font-size: 40px;
+  color: var(--text);
+  letter-spacing: -.5px;
+  line-height: 1;
+}
+.radar-wordmark span { color: var(--accent2); }
+.radar-tagline {
+  font-size: 13px;
+  color: var(--text3);
+  margin-top: 8px;
+  letter-spacing: .4px;
+}
+
+/* ─── SETTINGS CARD ─── */
+.settings-card {
+  background: var(--surface);
+  border-radius: var(--radius);
+  padding: 32px;
+  border: 1px solid var(--border);
+  box-shadow: 0 1px 3px rgba(0,0,0,.05), 0 8px 28px rgba(0,0,0,.04);
+  margin-bottom: 36px;
+}
+.settings-title {
+  font-size: 16px;
+  font-weight: 600;
+  color: var(--text);
+  margin-bottom: 4px;
+}
+.settings-desc {
+  font-size: 13px;
+  color: var(--text3);
+  margin-bottom: 24px;
+  line-height: 1.6;
+}
+
+.field-group { margin-bottom: 18px; }
+.field-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text2);
+  text-transform: uppercase;
+  letter-spacing: .6px;
+  margin-bottom: 6px;
+  display: block;
+}
+.field {
+  width: 100%;
+  background: var(--bg2);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 11px 14px;
+  font-family: inherit;
+  font-size: 14px;
+  color: var(--text);
+  outline: none;
+  transition: border-color .15s, box-shadow .15s;
+}
+.field:focus { border-color: var(--accent2); box-shadow: 0 0 0 3px rgba(200,169,110,.15); }
+.field::placeholder { color: var(--text4); }
+
+.field-row { display: flex; gap: 10px; }
+.field-row .field { flex: 1; }
+
+/* ─── BUTTONS ─── */
+.btn-primary {
+  background: var(--text);
+  color: #fff;
+  border: none;
+  border-radius: var(--radius-sm);
+  padding: 13px 20px;
+  font-family: inherit;
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+  transition: opacity .15s;
+  letter-spacing: .2px;
+}
+.btn-primary:hover { opacity: .85; }
+.btn-primary:disabled { opacity: .45; cursor: not-allowed; }
+
+.btn-sm {
+  background: var(--bg2);
+  color: var(--text2);
+  border: 1.5px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 8px 16px;
+  font-family: inherit;
+  font-size: 12px;
+  font-weight: 500;
+  cursor: pointer;
+  transition: all .15s;
+  white-space: nowrap;
+}
+.btn-sm:hover { border-color: var(--accent2); color: var(--text); }
+
+.settings-actions {
+  display: flex;
+  gap: 10px;
+  margin-top: 24px;
+  flex-wrap: wrap;
+}
+
+/* ─── ARTIST TAGS ─── */
+.artist-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
+}
+.artist-tag {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  background: var(--bg2);
+  border: 1px solid var(--border);
+  border-radius: 20px;
+  padding: 6px 8px 6px 14px;
+  font-size: 12px;
+  font-weight: 500;
+  color: var(--text2);
+}
+.artist-tag .remove-tag {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: none;
+  background: var(--bg3);
+  color: var(--text3);
+  font-size: 11px;
+  line-height: 1;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  transition: background .15s, color .15s;
+}
+.artist-tag .remove-tag:hover { background: var(--red); color: #fff; }
+
+/* ─── LOADING STATE ─── */
+.loading {
+  display: none;
+  align-items: center;
+  gap: 12px;
+  padding: 24px 4px;
+  color: var(--text3);
+  font-size: 13px;
+}
+.loading.active { display: flex; }
+.spinner {
+  width: 20px;
+  height: 20px;
+  border: 2px solid var(--border);
+  border-top-color: var(--accent2);
+  border-radius: 50%;
+  animation: spin .8s linear infinite;
+  flex-shrink: 0;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* ─── FEED ─── */
+.feed-section-title {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text4);
+  text-transform: uppercase;
+  letter-spacing: 2px;
+  margin-bottom: 16px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.feed-section-title::after { content: ''; flex: 1; height: 1px; background: var(--border); }
+
+.feed { display: flex; flex-direction: column; gap: 10px; }
+
+.feed-empty {
+  background: var(--surface);
+  border: 1px dashed var(--border);
+  border-radius: var(--radius);
+  padding: 32px 24px;
+  text-align: center;
+  color: var(--text3);
+  font-size: 13px;
+}
+
+.card {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  transition: border-color .15s, box-shadow .15s, transform .15s;
+}
+a.card {
+  text-decoration: none;
+  color: inherit;
+  cursor: pointer;
+}
+.card:hover {
+  border-color: var(--accent2);
+  box-shadow: 0 4px 16px rgba(0,0,0,.05);
+  transform: translateY(-1px);
+}
+
+.card-art {
+  width: 52px;
+  height: 52px;
+  border-radius: 8px;
+  flex-shrink: 0;
+  background: linear-gradient(135deg, #2a2a25, #3d3d38);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 20px;
+  box-shadow: 0 2px 8px rgba(0,0,0,.12);
+}
+
+.card-info { flex: 1; min-width: 0; }
+.card-title {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.card-subtitle {
+  font-size: 12px;
+  color: var(--text3);
+  margin-top: 2px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card-tag {
+  flex-shrink: 0;
+  font-size: 10px;
+  font-weight: 700;
+  padding: 3px 9px;
+  border-radius: 20px;
+  text-transform: uppercase;
+  letter-spacing: .5px;
+}
+.card-tag.album { background: #d1fae5; color: #065f46; }
+.card-tag.concert { background: #fef3c7; color: #92400e; }
+
+/* ─── FOOTER ─── */
+.radar-footer {
+  margin-top: 48px;
+  padding-top: 20px;
+  border-top: 1px solid var(--border);
+  color: var(--text4);
+  font-size: 12px;
+  text-align: center;
+}
+
+/* ─── MOBILE ─── */
+@media (max-width: 640px) {
+  .content { padding: 32px 16px 64px; }
+  .settings-card { padding: 24px; }
+  .field-row { flex-direction: column; }
+  .field-row .btn-sm { align-self: flex-start; }
+}
+</style>
+</head>
+<body>
+
+<div class="content">
+
+  <header class="radar-header">
+    <div class="radar-wordmark">Cadence<span>.</span></div>
+    <div class="radar-tagline">New releases and London gigs for your top artists</div>
+  </header>
+
+  <!-- SETTINGS -->
+  <section class="settings-card" id="settings-section">
+    <div class="settings-title">Settings</div>
+    <div class="settings-desc">Connect your Last.fm account and add any extra artists you want tracked.</div>
+
+    <div class="field-group">
+      <label class="field-label" for="lastfm-username">Last.fm username</label>
+      <input class="field" type="text" id="lastfm-username" placeholder="e.g. rj">
+    </div>
+
+    <div class="field-group">
+      <label class="field-label" for="manual-artist">Add artist manually</label>
+      <div class="field-row">
+        <input class="field" type="text" id="manual-artist" placeholder="e.g. Fontaines D.C.">
+        <button type="button" class="btn-sm" id="add-artist-btn">Add</button>
+      </div>
+      <div class="artist-tags" id="artist-tags">
+        <!-- manually added artist tags rendered here by JS -->
+      </div>
+    </div>
+
+    <div class="settings-actions">
+      <button type="button" class="btn-sm" id="save-settings-btn">Save settings</button>
+      <button type="button" class="btn-primary" id="fetch-data-btn">Scan for releases &amp; gigs</button>
+    </div>
+  </section>
+
+  <!-- LOADING -->
+  <div class="loading" id="loading-indicator">
+    <div class="spinner"></div>
+    <span>Scanning for new releases and gigs&hellip;</span>
+  </div>
+
+  <!-- FEED -->
+  <section id="feed-section">
+    <div class="feed-section-title">Feed</div>
+    <div class="feed" id="feed">
+      <div class="feed-empty">No results yet. Add some artists above and hit "Scan for releases &amp; gigs".</div>
+    </div>
+  </section>
+
+  <footer class="radar-footer">
+    Cadence &mdash; data pulled live from Last.fm, Spotify &amp; Songkick
+  </footer>
+
+</div>
+
+<script>
+  // ---------------------------------------------------
+  // STEP 2: SETTINGS & LOCAL STORAGE
+  // ---------------------------------------------------
+
+  const STORAGE_KEYS = {
+    username: 'radar_lastfm_username',
+    artists: 'radar_manual_artists'
+  };
+
+  // In-memory app state, hydrated from localStorage on load.
+  const STATE = {
+    lastfmUsername: '',
+    manualArtists: []   // array of artist name strings
+  };
+
+  /**
+   * Reads settings out of localStorage into STATE and reflects them
+   * in the DOM (username field + artist tag list).
+   * Safe to call multiple times; falls back to defaults on bad/missing data.
+   */
+  function loadSettings() {
+    try {
+      STATE.lastfmUsername = localStorage.getItem(STORAGE_KEYS.username) || '';
+    } catch (e) {
+      console.warn('Could not read username from localStorage:', e);
+      STATE.lastfmUsername = '';
+    }
+
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.artists);
+      STATE.manualArtists = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(STATE.manualArtists)) STATE.manualArtists = [];
+    } catch (e) {
+      console.warn('Could not read manual artists from localStorage:', e);
+      STATE.manualArtists = [];
+    }
+
+    // Reflect into the DOM
+    const usernameField = document.getElementById('lastfm-username');
+    if (usernameField) usernameField.value = STATE.lastfmUsername;
+
+    renderArtistTags();
+  }
+
+  /**
+   * Writes the current STATE (username + manual artist list) to localStorage.
+   * Call this whenever settings should be persisted (e.g. on "Save settings" click).
+   */
+  function saveSettings() {
+    const usernameField = document.getElementById('lastfm-username');
+    STATE.lastfmUsername = usernameField ? usernameField.value.trim() : '';
+
+    try {
+      localStorage.setItem(STORAGE_KEYS.username, STATE.lastfmUsername);
+      localStorage.setItem(STORAGE_KEYS.artists, JSON.stringify(STATE.manualArtists));
+      return true;
+    } catch (e) {
+      console.error('Could not save settings to localStorage:', e);
+      return false;
+    }
+  }
+
+  /**
+   * Adds a manually-entered artist to STATE (de-duped, case-insensitive)
+   * and persists immediately. Returns false if the name was empty or a duplicate.
+   */
+  function addManualArtist(name) {
+    const trimmed = (name || '').trim();
+    if (!trimmed) return false;
+
+    const alreadyExists = STATE.manualArtists.some(
+      a => a.toLowerCase() === trimmed.toLowerCase()
+    );
+    if (alreadyExists) return false;
+
+    STATE.manualArtists.push(trimmed);
+    saveSettings();
+    renderArtistTags();
+    return true;
+  }
+
+  /**
+   * Removes a manually-entered artist from STATE by name and persists immediately.
+   */
+  function removeManualArtist(name) {
+    STATE.manualArtists = STATE.manualArtists.filter(a => a !== name);
+    saveSettings();
+    renderArtistTags();
+  }
+
+  /**
+   * Renders the current STATE.manualArtists list as removable pill tags
+   * inside #artist-tags. Each tag's remove button calls removeManualArtist().
+   */
+  function renderArtistTags() {
+    const container = document.getElementById('artist-tags');
+    if (!container) return;
+
+    if (!STATE.manualArtists.length) {
+      container.innerHTML = '';
+      return;
+    }
+
+    container.innerHTML = STATE.manualArtists.map(name => `
+      <div class="artist-tag">
+        <span>${escapeHtml(name)}</span>
+        <button type="button" class="remove-tag" data-artist="${escapeHtml(name)}" aria-label="Remove ${escapeHtml(name)}">&times;</button>
+      </div>
+    `).join('');
+
+    // Wire up each remove button. (Full app-wide event wiring happens in Step 6,
+    // but these buttons are generated dynamically each render, so they're bound here.)
+    container.querySelectorAll('.remove-tag').forEach(btn => {
+      btn.addEventListener('click', () => removeManualArtist(btn.dataset.artist));
+    });
+  }
+
+  /**
+   * Minimal HTML-escaping helper so artist names can't break markup
+   * or inject scripts when rendered as tags.
+   */
+  function escapeHtml(str) {
+    return String(str)
+      .replace(/&/g, '&amp;')
+      .replace(/</g, '&lt;')
+      .replace(/>/g, '&gt;')
+      .replace(/"/g, '&quot;')
+      .replace(/'/g, '&#39;');
+  }
+
+  // Hydrate settings as soon as the DOM is ready.
+  document.addEventListener('DOMContentLoaded', loadSettings);
+</script>
+
+<script>
+  // ---------------------------------------------------
+  // STEP 3: API CLIENT FUNCTIONS
+  // ---------------------------------------------------
+  // Fill these in with your own keys. See each API's docs for how to obtain them:
+  //   Last.fm:  https://www.last.fm/api/account/create
+  //   Spotify:  https://developer.spotify.com/dashboard  (Client ID + Client Secret)
+  //   Songkick: https://www.songkick.com/api_key_requests/new
+
+  const LASTFM_API_KEY = 'YOUR_LASTFM_API_KEY_HERE';
+  const SPOTIFY_CLIENT_ID = 'YOUR_SPOTIFY_CLIENT_ID_HERE';
+  const SPOTIFY_CLIENT_SECRET = 'YOUR_SPOTIFY_CLIENT_SECRET_HERE';
+  const SONGKICK_API_KEY = 'YOUR_SONGKICK_API_KEY_HERE';
+
+  // Songkick metro area ID for Greater London (used to filter concerts to London).
+  const SONGKICK_LONDON_METRO_AREA_ID = 24426;
+
+  // How recent a Spotify release has to be (in days) to count as a "new" release.
+  const NEW_RELEASE_WINDOW_DAYS = 30;
+
+  // Cached Spotify token so we don't re-authenticate on every album lookup.
+  let _spotifyTokenCache = { token: null, expiresAt: 0 };
+
+  /**
+   * Fetches a user's top artists from Last.fm.
+   * @param {string} username - Last.fm username.
+   * @param {number} [limit=20] - Max number of artists to return.
+   * @returns {Promise<string[]>} Array of artist names.
+   */
+  async function fetchTopArtists(username, limit = 20) {
+    if (!username) return [];
+
+    const url = new URL('https://ws.audioscrobbler.com/2.0/');
+    url.searchParams.set('method', 'user.gettopartists');
+    url.searchParams.set('user', username);
+    url.searchParams.set('period', 'overall');
+    url.searchParams.set('limit', String(limit));
+    url.searchParams.set('api_key', LASTFM_API_KEY);
+    url.searchParams.set('format', 'json');
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      throw new Error(`Last.fm error (${res.status}): could not fetch top artists for "${username}"`);
+    }
+
+    const data = await res.json();
+    if (data.error) {
+      throw new Error(`Last.fm error: ${data.message || 'unknown error'}`);
+    }
+
+    const artists = data.topartists?.artist || [];
+    return artists.map(a => a.name).filter(Boolean);
+  }
+
+  /**
+   * Gets a valid Spotify API access token using the Client Credentials flow,
+   * reusing the cached token until it's close to expiry.
+   * @returns {Promise<string>} Bearer token for Spotify Web API requests.
+   */
+  async function getSpotifyToken() {
+    const now = Date.now();
+    if (_spotifyTokenCache.token && now < _spotifyTokenCache.expiresAt) {
+      return _spotifyTokenCache.token;
+    }
+
+    const res = await fetch('https://accounts.spotify.com/api/token', {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/x-www-form-urlencoded',
+        'Authorization': 'Basic ' + btoa(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`)
+      },
+      body: 'grant_type=client_credentials'
+    });
+
+    if (!res.ok) {
+      throw new Error(`Spotify auth error (${res.status}): could not obtain access token`);
+    }
+
+    const data = await res.json();
+    _spotifyTokenCache = {
+      token: data.access_token,
+      // Refresh a little early (60s buffer) rather than waiting for exact expiry.
+      expiresAt: now + (data.expires_in - 60) * 1000
+    };
+    return _spotifyTokenCache.token;
+  }
+
+  /**
+   * Finds new album/single releases for a given artist on Spotify, released
+   * within the last NEW_RELEASE_WINDOW_DAYS days.
+   * @param {string} artistName
+   * @returns {Promise<Array<{artist: string, name: string, releaseDate: string, type: string, url: string}>>}
+   */
+  async function fetchNewReleases(artistName) {
+    if (!artistName) return [];
+    const token = await getSpotifyToken();
+    const headers = { 'Authorization': `Bearer ${token}` };
+
+    // 1. Resolve the artist name to a Spotify artist ID.
+    const searchUrl = new URL('https://api.spotify.com/v1/search');
+    searchUrl.searchParams.set('q', artistName);
+    searchUrl.searchParams.set('type', 'artist');
+    searchUrl.searchParams.set('limit', '1');
+
+    const searchRes = await fetch(searchUrl.toString(), { headers });
+    if (!searchRes.ok) {
+      throw new Error(`Spotify error (${searchRes.status}): could not search for artist "${artistName}"`);
+    }
+    const searchData = await searchRes.json();
+    const artist = searchData.artists?.items?.[0];
+    if (!artist) return [];
+
+    // 2. Fetch that artist's albums & singles.
+    const albumsUrl = new URL(`https://api.spotify.com/v1/artists/${artist.id}/albums`);
+    albumsUrl.searchParams.set('include_groups', 'album,single');
+    albumsUrl.searchParams.set('market', 'GB');
+    albumsUrl.searchParams.set('limit', '20');
+
+    const albumsRes = await fetch(albumsUrl.toString(), { headers });
+    if (!albumsRes.ok) {
+      throw new Error(`Spotify error (${albumsRes.status}): could not fetch releases for "${artistName}"`);
+    }
+    const albumsData = await albumsRes.json();
+    const albums = albumsData.items || [];
+
+    // 3. Keep only releases within the "new" window.
+    const cutoff = Date.now() - NEW_RELEASE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+    return albums
+      .filter(album => {
+        const releaseTime = parseSpotifyReleaseDate(album.release_date, album.release_date_precision);
+        return releaseTime && releaseTime >= cutoff;
+      })
+      .map(album => ({
+        artist: artistName,
+        name: album.name,
+        releaseDate: album.release_date,
+        type: album.album_type, // 'album' | 'single' | 'compilation'
+        url: album.external_urls?.spotify || ''
+      }));
+  }
+
+  /**
+   * Spotify release dates can be year-only ("2024"), year-month ("2024-06"),
+   * or full dates ("2024-06-15") depending on release_date_precision.
+   * This normalizes all three into a comparable timestamp.
+   */
+  function parseSpotifyReleaseDate(releaseDate, precision) {
+    if (!releaseDate) return null;
+    let iso = releaseDate;
+    if (precision === 'year') iso = `${releaseDate}-01-01`;
+    else if (precision === 'month') iso = `${releaseDate}-01`;
+    const time = new Date(iso).getTime();
+    return Number.isNaN(time) ? null : time;
+  }
+
+  /**
+   * Finds upcoming London concerts for a given artist via Songkick.
+   * @param {string} artistName
+   * @returns {Promise<Array<{artist: string, venue: string, date: string, url: string}>>}
+   */
+  async function fetchLondonConcerts(artistName) {
+    if (!artistName) return [];
+
+    // 1. Resolve the artist name to a Songkick artist ID.
+    const searchUrl = new URL(`https://api.songkick.com/api/3.0/search/artists.json`);
+    searchUrl.searchParams.set('query', artistName);
+    searchUrl.searchParams.set('apikey', SONGKICK_API_KEY);
+
+    const searchRes = await fetch(searchUrl.toString());
+    if (!searchRes.ok) {
+      throw new Error(`Songkick error (${searchRes.status}): could not search for artist "${artistName}"`);
+    }
+    const searchData = await searchRes.json();
+    const artist = searchData.resultsPage?.results?.artist?.[0];
+    if (!artist) return [];
+
+    // 2. Fetch that artist's upcoming calendar of events.
+    const eventsUrl = new URL(`https://api.songkick.com/api/3.0/artists/${artist.id}/calendar.json`);
+    eventsUrl.searchParams.set('apikey', SONGKICK_API_KEY);
+
+    const eventsRes = await fetch(eventsUrl.toString());
+    if (!eventsRes.ok) {
+      throw new Error(`Songkick error (${eventsRes.status}): could not fetch events for "${artistName}"`);
+    }
+    const eventsData = await eventsRes.json();
+    const events = eventsData.resultsPage?.results?.event || [];
+
+    // 3. Keep only events in the Greater London metro area.
+    return events
+      .filter(event => event.metroArea?.id === SONGKICK_LONDON_METRO_AREA_ID)
+      .map(event => ({
+        artist: artistName,
+        venue: event.venue?.displayName || 'Venue TBA',
+        date: event.start?.date || '',
+        url: event.uri || ''
+      }));
+  }
+
+  // ---------------------------------------------------
+  // Step 4+ JavaScript will go here.
+  // (Orchestrator, feed rendering, remaining event listeners)
+  // ---------------------------------------------------
+
+  /**
+   * Toggles the loading indicator and disables/enables the scan button
+   * so the user can't fire off a second scan while one is in flight.
+   */
+  function setLoading(isLoading) {
+    const loadingEl = document.getElementById('loading-indicator');
+    const scanBtn = document.getElementById('fetch-data-btn');
+    if (loadingEl) loadingEl.classList.toggle('active', isLoading);
+    if (scanBtn) scanBtn.disabled = isLoading;
+  }
+
+  /**
+   * Drops a simple message into the feed area, styled like the existing
+   * empty state. Used for the "no artists configured" and "something went
+   * wrong" cases. Step 5's renderFeed() will overwrite this with real cards
+   * whenever there's data to show.
+   */
+  function showFeedMessage(message) {
+    const feedEl = document.getElementById('feed');
+    if (feedEl) feedEl.innerHTML = `<div class="feed-empty">${escapeHtml(message)}</div>`;
+  }
+
+  /**
+   * Builds the combined, de-duplicated list of artists to scan:
+   * Last.fm top artists (if a username is set) + manually added artists.
+   * @returns {Promise<string[]>}
+   */
+  async function getCombinedArtistList() {
+    let topArtists = [];
+
+    if (STATE.lastfmUsername) {
+      try {
+        topArtists = await fetchTopArtists(STATE.lastfmUsername);
+      } catch (err) {
+        console.error('Failed to fetch Last.fm top artists:', err);
+        // Don't let a bad/invalid username kill the whole scan — manually
+        // added artists can still be checked. We surface this in the UI below.
+        showFeedMessage(`Couldn't fetch top artists for Last.fm user "${STATE.lastfmUsername}". Continuing with manually added artists only.`);
+      }
+    }
+
+    const combined = [...topArtists, ...STATE.manualArtists];
+
+    // De-duplicate case-insensitively while preserving first-seen casing.
+    const seen = new Set();
+    const deduped = [];
+    for (const name of combined) {
+      const key = name.toLowerCase();
+      if (!seen.has(key)) {
+        seen.add(key);
+        deduped.push(name);
+      }
+    }
+    return deduped;
+  }
+
+  /**
+   * Main orchestrator. Triggered by the "Scan for releases & gigs" button.
+   * Shows a loading state, resolves the artist list, fetches new releases
+   * and London concerts for every artist (in parallel, isolating failures
+   * per-artist so one bad lookup doesn't sink the whole scan), then hands
+   * the aggregated, sorted results off to renderFeed().
+   */
+  async function fetchAndDisplayData() {
+    setLoading(true);
+
+    try {
+      const artists = await getCombinedArtistList();
+
+      if (!artists.length) {
+        showFeedMessage('No artists to scan yet. Add a Last.fm username or an artist above, then try again.');
+        return;
+      }
+
+      const perArtistResults = await Promise.all(
+        artists.map(async artist => {
+          const [releases, concerts] = await Promise.all([
+            fetchNewReleases(artist).catch(err => {
+              console.warn(`Skipping releases for "${artist}":`, err);
+              return [];
+            }),
+            fetchLondonConcerts(artist).catch(err => {
+              console.warn(`Skipping concerts for "${artist}":`, err);
+              return [];
+            })
+          ]);
+          return { releases, concerts };
+        })
+      );
+
+      const albums = perArtistResults.flatMap(r => r.releases);
+      const concerts = perArtistResults.flatMap(r => r.concerts);
+
+      // Newest releases first, soonest concerts first.
+      albums.sort((a, b) => new Date(b.releaseDate) - new Date(a.releaseDate));
+      concerts.sort((a, b) => new Date(a.date) - new Date(b.date));
+
+      renderFeed(albums, concerts);
+
+    } catch (err) {
+      console.error('Scan failed:', err);
+      showFeedMessage(`Something went wrong while scanning: ${err.message}`);
+    } finally {
+      setLoading(false);
+    }
+  }
+
+  // ---------------------------------------------------
+  // STEP 5: RENDERING THE FEED
+  // ---------------------------------------------------
+
+  /**
+   * Formats a YYYY-MM-DD (or similar) date string as a short, readable date.
+   * Falls back to the raw string if it can't be parsed.
+   */
+  function formatDate(dateStr) {
+    if (!dateStr) return 'Date TBA';
+    const date = new Date(dateStr);
+    if (Number.isNaN(date.getTime())) return dateStr;
+    return date.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
+  }
+
+  /**
+   * Builds the markup for a single new-release card.
+   * The whole card is a link out to the release on Spotify (if available).
+   */
+  function buildAlbumCardHtml(album) {
+    const typeLabel = album.type === 'single' ? 'Single' : 'Album';
+    const tag = `<span class="card-tag album">${escapeHtml(typeLabel)}</span>`;
+    const inner = `
+      <div class="card-art">💿</div>
+      <div class="card-info">
+        <div class="card-title">${escapeHtml(album.name)}</div>
+        <div class="card-subtitle">${escapeHtml(album.artist)} &middot; ${formatDate(album.releaseDate)}</div>
+      </div>
+      ${tag}
+    `;
+    return album.url
+      ? `<a class="card" href="${escapeHtml(album.url)}" target="_blank" rel="noopener">${inner}</a>`
+      : `<div class="card">${inner}</div>`;
+  }
+
+  /**
+   * Builds the markup for a single London concert card.
+   * The whole card is a link out to the event on Songkick (if available).
+   */
+  function buildConcertCardHtml(concert) {
+    const tag = `<span class="card-tag concert">Concert</span>`;
+    const inner = `
+      <div class="card-art">🎤</div>
+      <div class="card-info">
+        <div class="card-title">${escapeHtml(concert.artist)}</div>
+        <div class="card-subtitle">${escapeHtml(concert.venue)} &middot; ${formatDate(concert.date)}</div>
+      </div>
+      ${tag}
+    `;
+    return concert.url
+      ? `<a class="card" href="${escapeHtml(concert.url)}" target="_blank" rel="noopener">${inner}</a>`
+      : `<div class="card">${inner}</div>`;
+  }
+
+  /**
+   * Renders the aggregated, sorted albums and concerts into the #feed
+   * container as two labelled groups (whichever groups actually have
+   * results). Falls back to the existing empty-state message if there's
+   * nothing to show at all.
+   * @param {Array} albums - from fetchNewReleases(), already sorted newest-first
+   * @param {Array} concerts - from fetchLondonConcerts(), already sorted soonest-first
+   */
+  function renderFeed(albums, concerts) {
+    const feedEl = document.getElementById('feed');
+    if (!feedEl) return;
+
+    if (!albums.length && !concerts.length) {
+      showFeedMessage('No new releases or London gigs found for your artists right now. Check back soon.');
+      return;
+    }
+
+    let html = '';
+
+    if (albums.length) {
+      html += `<div class="feed-section-title">New releases</div>`;
+      html += albums.map(buildAlbumCardHtml).join('');
+    }
+
+    if (concerts.length) {
+      const spacer = albums.length ? ' style="margin-top: 24px;"' : '';
+      html += `<div class="feed-section-title"${spacer}>London gigs</div>`;
+      html += concerts.map(buildConcertCardHtml).join('');
+    }
+
+    feedEl.innerHTML = html;
+  }
+
+  // ---------------------------------------------------
+  // STEP 6: FINAL INTEGRATION — EVENT LISTENERS
+  // ---------------------------------------------------
+
+  /**
+   * Handles the "Add" button (and Enter key) for the manual artist field:
+   * adds the artist to STATE (via addManualArtist, which also persists
+   * and re-renders the tags), then clears the input for the next entry.
+   */
+  function handleAddArtist() {
+    const input = document.getElementById('manual-artist');
+    if (!input) return;
+    const added = addManualArtist(input.value);
+    if (added) input.value = '';
+    input.focus();
+  }
+
+  /**
+   * Handles the "Save settings" button: persists the username field +
+   * manual artist list, then briefly confirms on the button itself.
+   */
+  function handleSaveSettings() {
+    const btn = document.getElementById('save-settings-btn');
+    const success = saveSettings();
+
+    if (btn) {
+      const originalLabel = btn.textContent;
+      btn.textContent = success ? 'Saved ✓' : 'Save failed';
+      btn.disabled = true;
+      setTimeout(() => {
+        btn.textContent = originalLabel;
+        btn.disabled = false;
+      }, 1400);
+    }
+  }
+
+  // Wire everything up once the DOM is ready.
+  document.addEventListener('DOMContentLoaded', () => {
+    const addArtistBtn = document.getElementById('add-artist-btn');
+    const manualArtistInput = document.getElementById('manual-artist');
+    const saveSettingsBtn = document.getElementById('save-settings-btn');
+    const fetchDataBtn = document.getElementById('fetch-data-btn');
+
+    if (addArtistBtn) addArtistBtn.addEventListener('click', handleAddArtist);
+
+    if (manualArtistInput) {
+      manualArtistInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          handleAddArtist();
+        }
+      });
+    }
+
+    if (saveSettingsBtn) saveSettingsBtn.addEventListener('click', handleSaveSettings);
+    if (fetchDataBtn) fetchDataBtn.addEventListener('click', fetchAndDisplayData);
+  });
+</script>
+
+</body>
+</html>
