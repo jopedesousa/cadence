@@ -366,7 +366,7 @@ a.card {
   </section>
 
   <footer class="radar-footer">
-    Cadence &mdash; data pulled live from Last.fm, Spotify &amp; Songkick
+    Cadence &mdash; data pulled live from Last.fm, Spotify &amp; Bandsintown
   </footer>
 
 </div>
@@ -511,17 +511,14 @@ a.card {
   // STEP 3: API CLIENT FUNCTIONS
   // ---------------------------------------------------
   // Fill these in with your own keys. See each API's docs for how to obtain them:
-  //   Last.fm:  https://www.last.fm/api/account/create
-  //   Spotify:  https://developer.spotify.com/dashboard  (Client ID + Client Secret)
-  //   Songkick: https://www.songkick.com/api_key_requests/new
+  //   Last.fm:      https://www.last.fm/api/account/create
+  //   Spotify:      https://developer.spotify.com/dashboard  (Client ID + Client Secret)
+  //   Bandsintown:  https://artists.bandsintown.com/support/api-installation  (app_id)
 
   const LASTFM_API_KEY = '8fc74a20c12323af30c989967184a326';
   const SPOTIFY_CLIENT_ID = '7c48bcba506647d4a4ee7a2ca03bedb3';
   const SPOTIFY_CLIENT_SECRET = 'bf36f0782c7d4ac583a9a50227b0fdf8';
-  const SONGKICK_API_KEY = 'YOUR_SONGKICK_API_KEY_HERE';
-
-  // Songkick metro area ID for Greater London (used to filter concerts to London).
-  const SONGKICK_LONDON_METRO_AREA_ID = 24426;
+  const BANDSINTOWN_APP_ID = 'YOUR_BANDSINTOWN_APP_ID_HERE';
 
   // How recent a Spotify release has to be (in days) to count as a "new" release.
   const NEW_RELEASE_WINDOW_DAYS = 30;
@@ -663,51 +660,41 @@ a.card {
   }
 
   /**
-   * Finds upcoming London concerts for a given artist via Songkick.
+   * Finds upcoming London concerts for a given artist via Bandsintown.
+   * Bandsintown returns ALL of an artist's upcoming events worldwide in one
+   * call (no server-side location filter), so we filter down to London here.
    * @param {string} artistName
    * @returns {Promise<Array<{artist: string, venue: string, date: string, url: string}>>}
    */
   async function fetchLondonConcerts(artistName) {
     if (!artistName) return [];
 
-    // Fail fast if no real key has been set yet, rather than hammering the
-    // API with 20 doomed requests (each returning 401) on every scan.
-    if (!SONGKICK_API_KEY || SONGKICK_API_KEY.startsWith('YOUR_')) {
-      throw new Error('Songkick API key not configured');
+    // Fail fast if no real app_id has been set yet, rather than hammering
+    // the API with 20 doomed requests on every scan.
+    if (!BANDSINTOWN_APP_ID || BANDSINTOWN_APP_ID.startsWith('YOUR_')) {
+      throw new Error('Bandsintown app_id not configured');
     }
 
-    // 1. Resolve the artist name to a Songkick artist ID.
-    const searchUrl = new URL(`https://api.songkick.com/api/3.0/search/artists.json`);
-    searchUrl.searchParams.set('query', artistName);
-    searchUrl.searchParams.set('apikey', SONGKICK_API_KEY);
+    const url = new URL(`https://rest.bandsintown.com/artists/${encodeURIComponent(artistName)}/events`);
+    url.searchParams.set('app_id', BANDSINTOWN_APP_ID);
+    url.searchParams.set('date', 'upcoming');
 
-    const searchRes = await fetch(searchUrl.toString());
-    if (!searchRes.ok) {
-      throw new Error(`Songkick error (${searchRes.status}): could not search for artist "${artistName}"`);
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      throw new Error(`Bandsintown error (${res.status}): could not fetch events for "${artistName}"`);
     }
-    const searchData = await searchRes.json();
-    const artist = searchData.resultsPage?.results?.artist?.[0];
-    if (!artist) return [];
+    const events = await res.json();
+    if (!Array.isArray(events)) return [];
 
-    // 2. Fetch that artist's upcoming calendar of events.
-    const eventsUrl = new URL(`https://api.songkick.com/api/3.0/artists/${artist.id}/calendar.json`);
-    eventsUrl.searchParams.set('apikey', SONGKICK_API_KEY);
-
-    const eventsRes = await fetch(eventsUrl.toString());
-    if (!eventsRes.ok) {
-      throw new Error(`Songkick error (${eventsRes.status}): could not fetch events for "${artistName}"`);
-    }
-    const eventsData = await eventsRes.json();
-    const events = eventsData.resultsPage?.results?.event || [];
-
-    // 3. Keep only events in the Greater London metro area.
+    // Keep only events whose venue city is London (case-insensitive, and
+    // tolerant of "Greater London" / "London, England" style values).
     return events
-      .filter(event => event.metroArea?.id === SONGKICK_LONDON_METRO_AREA_ID)
+      .filter(event => (event.venue?.city || '').toLowerCase().includes('london'))
       .map(event => ({
         artist: artistName,
-        venue: event.venue?.displayName || 'Venue TBA',
-        date: event.start?.date || '',
-        url: event.uri || ''
+        venue: event.venue?.name || 'Venue TBA',
+        date: event.datetime || '',
+        url: event.url || ''
       }));
   }
 
@@ -801,7 +788,7 @@ a.card {
             }),
             fetchLondonConcerts(artist).catch(err => {
               console.warn(`Skipping concerts for "${artist}":`, err);
-              scanWarnings.add('Songkick (concerts)');
+              scanWarnings.add('Bandsintown (concerts)');
               return [];
             })
           ]);
@@ -863,7 +850,7 @@ a.card {
 
   /**
    * Builds the markup for a single London concert card.
-   * The whole card is a link out to the event on Songkick (if available).
+   * The whole card is a link out to the event on Bandsintown (if available).
    */
   function buildConcertCardHtml(concert) {
     const tag = `<span class="card-tag concert">Concert</span>`;
