@@ -670,6 +670,12 @@ a.card {
   async function fetchLondonConcerts(artistName) {
     if (!artistName) return [];
 
+    // Fail fast if no real key has been set yet, rather than hammering the
+    // API with 20 doomed requests (each returning 401) on every scan.
+    if (!SONGKICK_API_KEY || SONGKICK_API_KEY.startsWith('YOUR_')) {
+      throw new Error('Songkick API key not configured');
+    }
+
     // 1. Resolve the artist name to a Songkick artist ID.
     const searchUrl = new URL(`https://api.songkick.com/api/3.0/search/artists.json`);
     searchUrl.searchParams.set('query', artistName);
