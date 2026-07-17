@@ -275,6 +275,37 @@ a.card {
   overflow: hidden;
   text-overflow: ellipsis;
 }
+.card-title a {
+  color: inherit;
+  text-decoration: none;
+}
+.card-title a:hover { text-decoration: underline; }
+
+.card-action {
+  flex-shrink: 0;
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 1.5px solid var(--border);
+  background: var(--bg2);
+  color: var(--text3);
+  font-size: 15px;
+  font-family: inherit;
+  line-height: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  padding: 0;
+  transition: all .15s;
+}
+.card-action:hover { border-color: var(--accent2); color: var(--text); }
+.card-action.added {
+  background: var(--accent2);
+  border-color: var(--accent2);
+  color: #fff;
+}
+.card-action.added:hover { opacity: .8; }
 .card-subtitle {
   font-size: 12px;
   color: var(--text3);
@@ -351,6 +382,14 @@ a.card {
     </div>
   </section>
 
+  <!-- TO LISTEN POOL -->
+  <section id="to-listen-section">
+    <div class="feed-section-title">To listen</div>
+    <div class="feed" id="to-listen-list">
+      <div class="feed-empty">Nothing saved yet. Add albums from your feed once you scan.</div>
+    </div>
+  </section>
+
   <!-- LOADING -->
   <div class="loading" id="loading-indicator">
     <div class="spinner"></div>
@@ -366,7 +405,7 @@ a.card {
   </section>
 
   <footer class="radar-footer">
-    Cadence &mdash; data pulled live from Last.fm, Spotify &amp; Bandsintown
+    Cadence &mdash; data pulled live from Last.fm, iTunes &amp; Bandsintown
   </footer>
 
 </div>
@@ -378,13 +417,15 @@ a.card {
 
   const STORAGE_KEYS = {
     username: 'radar_lastfm_username',
-    artists: 'radar_manual_artists'
+    artists: 'radar_manual_artists',
+    toListen: 'radar_to_listen'
   };
 
   // In-memory app state, hydrated from localStorage on load.
   const STATE = {
     lastfmUsername: '',
-    manualArtists: []   // array of artist name strings
+    manualArtists: [],  // array of artist name strings
+    toListen: []         // array of saved release objects: {id, artist, name, releaseDate, type, url}
   };
 
   /**
@@ -409,11 +450,21 @@ a.card {
       STATE.manualArtists = [];
     }
 
+    try {
+      const raw = localStorage.getItem(STORAGE_KEYS.toListen);
+      STATE.toListen = raw ? JSON.parse(raw) : [];
+      if (!Array.isArray(STATE.toListen)) STATE.toListen = [];
+    } catch (e) {
+      console.warn('Could not read To Listen pool from localStorage:', e);
+      STATE.toListen = [];
+    }
+
     // Reflect into the DOM
     const usernameField = document.getElementById('lastfm-username');
     if (usernameField) usernameField.value = STATE.lastfmUsername;
 
     renderArtistTags();
+    renderToListenPool();
   }
 
   /**
@@ -502,6 +553,45 @@ a.card {
       .replace(/'/g, '&#39;');
   }
 
+  /**
+   * Persists the current STATE.toListen pool to localStorage.
+   */
+  function persistToListen() {
+    try {
+      localStorage.setItem(STORAGE_KEYS.toListen, JSON.stringify(STATE.toListen));
+    } catch (e) {
+      console.error('Could not save To Listen pool to localStorage:', e);
+    }
+  }
+
+  /**
+   * Checks whether a release (by its unique id) is already in the pool.
+   */
+  function isInToListen(id) {
+    return STATE.toListen.some(r => r.id === id);
+  }
+
+  /**
+   * Adds a release to the To Listen pool (de-duped by id), persists,
+   * and re-renders the pool. Newest additions appear first.
+   */
+  function addToListenPool(release) {
+    if (!release || !release.id || isInToListen(release.id)) return;
+    STATE.toListen.unshift(release);
+    persistToListen();
+    renderToListenPool();
+  }
+
+  /**
+   * Removes a release from the To Listen pool by id, persists,
+   * and re-renders the pool.
+   */
+  function removeFromToListenPool(id) {
+    STATE.toListen = STATE.toListen.filter(r => r.id !== id);
+    persistToListen();
+    renderToListenPool();
+  }
+
   // Hydrate settings as soon as the DOM is ready.
   document.addEventListener('DOMContentLoaded', loadSettings);
 </script>
@@ -512,19 +602,42 @@ a.card {
   // ---------------------------------------------------
   // Fill these in with your own keys. See each API's docs for how to obtain them:
   //   Last.fm:      https://www.last.fm/api/account/create
-  //   Spotify:      https://developer.spotify.com/dashboard  (Client ID + Client Secret)
   //   Bandsintown:  https://artists.bandsintown.com/support/api-installation  (app_id)
+  //   Apple/iTunes: no key required — the Search API is open and unauthenticated.
 
   const LASTFM_API_KEY = '8fc74a20c12323af30c989967184a326';
-  const SPOTIFY_CLIENT_ID = '7c48bcba506647d4a4ee7a2ca03bedb3';
-  const SPOTIFY_CLIENT_SECRET = 'bf36f0782c7d4ac583a9a50227b0fdf8';
   const BANDSINTOWN_APP_ID = 'YOUR_BANDSINTOWN_APP_ID_HERE';
 
-  // How recent a Spotify release has to be (in days) to count as a "new" release.
+  // Storefront used for iTunes release lookups.
+  const ITUNES_COUNTRY = 'GB';
+
+  // How recent a release has to be (in days) to count as "new".
   const NEW_RELEASE_WINDOW_DAYS = 30;
 
-  // Cached Spotify token so we don't re-authenticate on every album lookup.
-  let _spotifyTokenCache = { token: null, expiresAt: 0 };
+  // iTunes' Search API doesn't publish a hard rate limit, but it's known to
+  // throttle bursts of requests from the same client. Rather than firing off
+  // one request per artist in parallel, we run them through a small queue
+  // that spaces each call out by ITUNES_REQUEST_SPACING_MS.
+  const ITUNES_REQUEST_SPACING_MS = 300;
+  let _itunesQueueTail = Promise.resolve();
+
+  function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+  }
+
+  /**
+   * Runs taskFn as the next item in a serial queue, spaced out from the
+   * previous call by ITUNES_REQUEST_SPACING_MS. A failure in one task
+   * doesn't block the ones queued after it.
+   */
+  function queueItunesRequest(taskFn) {
+    const runner = _itunesQueueTail
+      .catch(() => {})
+      .then(() => sleep(ITUNES_REQUEST_SPACING_MS))
+      .then(taskFn);
+    _itunesQueueTail = runner.catch(() => {});
+    return runner;
+  }
 
   /**
    * Fetches a user's top artists from Last.fm.
@@ -558,105 +671,52 @@ a.card {
   }
 
   /**
-   * Gets a valid Spotify API access token using the Client Credentials flow,
-   * reusing the cached token until it's close to expiry.
-   * @returns {Promise<string>} Bearer token for Spotify Web API requests.
-   */
-  async function getSpotifyToken() {
-    const now = Date.now();
-    if (_spotifyTokenCache.token && now < _spotifyTokenCache.expiresAt) {
-      return _spotifyTokenCache.token;
-    }
-
-    const res = await fetch('https://accounts.spotify.com/api/token', {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        'Authorization': 'Basic ' + btoa(`${SPOTIFY_CLIENT_ID}:${SPOTIFY_CLIENT_SECRET}`)
-      },
-      body: 'grant_type=client_credentials'
-    });
-
-    if (!res.ok) {
-      throw new Error(`Spotify auth error (${res.status}): could not obtain access token`);
-    }
-
-    const data = await res.json();
-    _spotifyTokenCache = {
-      token: data.access_token,
-      // Refresh a little early (60s buffer) rather than waiting for exact expiry.
-      expiresAt: now + (data.expires_in - 60) * 1000
-    };
-    return _spotifyTokenCache.token;
-  }
-
-  /**
-   * Finds new album/single releases for a given artist on Spotify, released
-   * within the last NEW_RELEASE_WINDOW_DAYS days.
+   * Finds new album/single releases for a given artist via Apple's iTunes
+   * Search API (no auth required), released within the last
+   * NEW_RELEASE_WINDOW_DAYS days. Requests are throttled through
+   * queueItunesRequest() to avoid bursting the API.
    * @param {string} artistName
    * @returns {Promise<Array<{artist: string, name: string, releaseDate: string, type: string, url: string}>>}
    */
   async function fetchNewReleases(artistName) {
     if (!artistName) return [];
-    const token = await getSpotifyToken();
-    const headers = { 'Authorization': `Bearer ${token}` };
 
-    // 1. Resolve the artist name to a Spotify artist ID.
-    const searchUrl = new URL('https://api.spotify.com/v1/search');
-    searchUrl.searchParams.set('q', artistName);
-    searchUrl.searchParams.set('type', 'artist');
-    searchUrl.searchParams.set('limit', '1');
+    return queueItunesRequest(async () => {
+      const url = new URL('https://itunes.apple.com/search');
+      url.searchParams.set('term', artistName);
+      url.searchParams.set('entity', 'album');
+      url.searchParams.set('country', ITUNES_COUNTRY);
+      url.searchParams.set('limit', '25');
 
-    const searchRes = await fetch(searchUrl.toString(), { headers });
-    if (!searchRes.ok) {
-      throw new Error(`Spotify error (${searchRes.status}): could not search for artist "${artistName}"`);
-    }
-    const searchData = await searchRes.json();
-    const artist = searchData.artists?.items?.[0];
-    if (!artist) return [];
+      const res = await fetch(url.toString());
+      if (!res.ok) {
+        throw new Error(`iTunes error (${res.status}): could not fetch releases for "${artistName}"`);
+      }
 
-    // 2. Fetch that artist's albums & singles.
-    const albumsUrl = new URL(`https://api.spotify.com/v1/artists/${artist.id}/albums`);
-    albumsUrl.searchParams.set('include_groups', 'album,single');
-    albumsUrl.searchParams.set('market', 'GB');
-    albumsUrl.searchParams.set('limit', '20');
+      const data = await res.json();
+      const results = data.results || [];
+      const cutoff = Date.now() - NEW_RELEASE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
 
-    const albumsRes = await fetch(albumsUrl.toString(), { headers });
-    if (!albumsRes.ok) {
-      throw new Error(`Spotify error (${albumsRes.status}): could not fetch releases for "${artistName}"`);
-    }
-    const albumsData = await albumsRes.json();
-    const albums = albumsData.items || [];
-
-    // 3. Keep only releases within the "new" window.
-    const cutoff = Date.now() - NEW_RELEASE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
-
-    return albums
-      .filter(album => {
-        const releaseTime = parseSpotifyReleaseDate(album.release_date, album.release_date_precision);
-        return releaseTime && releaseTime >= cutoff;
-      })
-      .map(album => ({
-        artist: artistName,
-        name: album.name,
-        releaseDate: album.release_date,
-        type: album.album_type, // 'album' | 'single' | 'compilation'
-        url: album.external_urls?.spotify || ''
-      }));
-  }
-
-  /**
-   * Spotify release dates can be year-only ("2024"), year-month ("2024-06"),
-   * or full dates ("2024-06-15") depending on release_date_precision.
-   * This normalizes all three into a comparable timestamp.
-   */
-  function parseSpotifyReleaseDate(releaseDate, precision) {
-    if (!releaseDate) return null;
-    let iso = releaseDate;
-    if (precision === 'year') iso = `${releaseDate}-01-01`;
-    else if (precision === 'month') iso = `${releaseDate}-01`;
-    const time = new Date(iso).getTime();
-    return Number.isNaN(time) ? null : time;
+      return results
+        .filter(r => r.collectionType === 'Album' && r.releaseDate)
+        // iTunes search matching is fuzzy and can surface compilations or
+        // other artists' collaborations — keep only exact artist credits.
+        .filter(r => (r.artistName || '').toLowerCase() === artistName.toLowerCase())
+        .filter(r => {
+          const releaseTime = new Date(r.releaseDate).getTime();
+          return !Number.isNaN(releaseTime) && releaseTime >= cutoff;
+        })
+        .map(r => ({
+          id: String(r.collectionId),
+          artist: artistName,
+          name: r.collectionName,
+          releaseDate: r.releaseDate,
+          // iTunes doesn't label singles distinctly; a low track count is a
+          // reasonable proxy.
+          type: (r.trackCount && r.trackCount <= 3) ? 'single' : 'album',
+          url: r.collectionViewUrl || ''
+        }));
+    });
   }
 
   /**
@@ -783,7 +843,7 @@ a.card {
           const [releases, concerts] = await Promise.all([
             fetchNewReleases(artist).catch(err => {
               console.warn(`Skipping releases for "${artist}":`, err);
-              scanWarnings.add('Spotify (new releases)');
+              scanWarnings.add('iTunes (new releases)');
               return [];
             }),
             fetchLondonConcerts(artist).catch(err => {
@@ -829,23 +889,86 @@ a.card {
   }
 
   /**
-   * Builds the markup for a single new-release card.
-   * The whole card is a link out to the release on Spotify (if available).
+   * Lookup of the most recently rendered feed albums, keyed by id, so the
+   * To Listen toggle button (bound via event delegation) can retrieve the
+   * full release object without re-fetching or parsing the DOM.
+   */
+  let _albumLookup = {};
+
+  /**
+   * Builds the markup for a single new-release card. The album title links
+   * out to the release on iTunes/Apple Music (if available); a separate
+   * circular button toggles the release in/out of the To Listen pool.
    */
   function buildAlbumCardHtml(album) {
     const typeLabel = album.type === 'single' ? 'Single' : 'Album';
-    const tag = `<span class="card-tag album">${escapeHtml(typeLabel)}</span>`;
-    const inner = `
-      <div class="card-art">💿</div>
-      <div class="card-info">
-        <div class="card-title">${escapeHtml(album.name)}</div>
-        <div class="card-subtitle">${escapeHtml(album.artist)} &middot; ${formatDate(album.releaseDate)}</div>
+    const added = isInToListen(album.id);
+    const titleHtml = album.url
+      ? `<a href="${escapeHtml(album.url)}" target="_blank" rel="noopener">${escapeHtml(album.name)}</a>`
+      : escapeHtml(album.name);
+
+    return `
+      <div class="card">
+        <div class="card-art">💿</div>
+        <div class="card-info">
+          <div class="card-title">${titleHtml}</div>
+          <div class="card-subtitle">${escapeHtml(album.artist)} &middot; ${formatDate(album.releaseDate)}</div>
+        </div>
+        <span class="card-tag album">${escapeHtml(typeLabel)}</span>
+        <button
+          type="button"
+          class="card-action${added ? ' added' : ''}"
+          data-action="toggle-to-listen"
+          data-release-id="${escapeHtml(album.id)}"
+          aria-label="${added ? 'Remove from To Listen' : 'Add to To Listen'}"
+        >${added ? '✓' : '+'}</button>
       </div>
-      ${tag}
     `;
-    return album.url
-      ? `<a class="card" href="${escapeHtml(album.url)}" target="_blank" rel="noopener">${inner}</a>`
-      : `<div class="card">${inner}</div>`;
+  }
+
+  /**
+   * Builds the markup for a single saved To Listen card. Always shows a
+   * filled "remove" button, since everything in this list has, by
+   * definition, already been added.
+   */
+  function buildToListenCardHtml(release) {
+    const typeLabel = release.type === 'single' ? 'Single' : 'Album';
+    const titleHtml = release.url
+      ? `<a href="${escapeHtml(release.url)}" target="_blank" rel="noopener">${escapeHtml(release.name)}</a>`
+      : escapeHtml(release.name);
+
+    return `
+      <div class="card">
+        <div class="card-art">💿</div>
+        <div class="card-info">
+          <div class="card-title">${titleHtml}</div>
+          <div class="card-subtitle">${escapeHtml(release.artist)} &middot; ${formatDate(release.releaseDate)}</div>
+        </div>
+        <span class="card-tag album">${escapeHtml(typeLabel)}</span>
+        <button
+          type="button"
+          class="card-action added"
+          data-action="remove-to-listen"
+          data-release-id="${escapeHtml(release.id)}"
+          aria-label="Remove from To Listen"
+        >✓</button>
+      </div>
+    `;
+  }
+
+  /**
+   * Renders the current STATE.toListen pool into #to-listen-list.
+   */
+  function renderToListenPool() {
+    const listEl = document.getElementById('to-listen-list');
+    if (!listEl) return;
+
+    if (!STATE.toListen.length) {
+      listEl.innerHTML = `<div class="feed-empty">Nothing saved yet. Add albums from your feed once you scan.</div>`;
+      return;
+    }
+
+    listEl.innerHTML = STATE.toListen.map(buildToListenCardHtml).join('');
   }
 
   /**
@@ -881,6 +1004,10 @@ a.card {
   function renderFeed(albums, concerts, warnings) {
     const feedEl = document.getElementById('feed');
     if (!feedEl) return;
+
+    // Refresh the lookup used by the To Listen toggle buttons.
+    _albumLookup = {};
+    albums.forEach(a => { _albumLookup[a.id] = a; });
 
     const warningHtml = (warnings && warnings.size)
       ? `<div class="feed-empty" style="margin-top: ${(albums.length || concerts.length) ? '16px' : '0'};">
@@ -951,12 +1078,60 @@ a.card {
     }
   }
 
+  /**
+   * Handles clicks on the To Listen toggle button inside a feed album card:
+   * adds or removes the release from the pool, then updates the button's
+   * own appearance in place (no full re-render of the feed needed).
+   */
+  function handleFeedClick(e) {
+    const btn = e.target.closest('[data-action="toggle-to-listen"]');
+    if (!btn) return;
+
+    const id = btn.dataset.releaseId;
+    const release = _albumLookup[id];
+    if (!release) return;
+
+    if (isInToListen(id)) {
+      removeFromToListenPool(id);
+      btn.classList.remove('added');
+      btn.textContent = '+';
+      btn.setAttribute('aria-label', 'Add to To Listen');
+    } else {
+      addToListenPool(release);
+      btn.classList.add('added');
+      btn.textContent = '✓';
+      btn.setAttribute('aria-label', 'Remove from To Listen');
+    }
+  }
+
+  /**
+   * Handles clicks on a "remove" button inside the To Listen pool itself.
+   * Also syncs the matching feed card's toggle button back to its "add"
+   * state, in case that release is still visible in the current feed.
+   */
+  function handleToListenClick(e) {
+    const btn = e.target.closest('[data-action="remove-to-listen"]');
+    if (!btn) return;
+
+    const id = btn.dataset.releaseId;
+    removeFromToListenPool(id);
+
+    const feedBtn = document.querySelector(`#feed [data-release-id="${CSS.escape(id)}"]`);
+    if (feedBtn) {
+      feedBtn.classList.remove('added');
+      feedBtn.textContent = '+';
+      feedBtn.setAttribute('aria-label', 'Add to To Listen');
+    }
+  }
+
   // Wire everything up once the DOM is ready.
   document.addEventListener('DOMContentLoaded', () => {
     const addArtistBtn = document.getElementById('add-artist-btn');
     const manualArtistInput = document.getElementById('manual-artist');
     const saveSettingsBtn = document.getElementById('save-settings-btn');
     const fetchDataBtn = document.getElementById('fetch-data-btn');
+    const feedEl = document.getElementById('feed');
+    const toListenEl = document.getElementById('to-listen-list');
 
     if (addArtistBtn) addArtistBtn.addEventListener('click', handleAddArtist);
 
@@ -971,6 +1146,8 @@ a.card {
 
     if (saveSettingsBtn) saveSettingsBtn.addEventListener('click', handleSaveSettings);
     if (fetchDataBtn) fetchDataBtn.addEventListener('click', fetchAndDisplayData);
+    if (feedEl) feedEl.addEventListener('click', handleFeedClick);
+    if (toListenEl) toListenEl.addEventListener('click', handleToListenClick);
   });
 </script>
 
