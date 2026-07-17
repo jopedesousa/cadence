@@ -242,11 +242,6 @@ body {
   padding: 14px 16px;
   transition: border-color .15s, box-shadow .15s, transform .15s;
 }
-a.card {
-  text-decoration: none;
-  color: inherit;
-  cursor: pointer;
-}
 .card:hover {
   border-color: var(--accent2);
   box-shadow: 0 4px 16px rgba(0,0,0,.05);
@@ -325,7 +320,6 @@ a.card {
   letter-spacing: .5px;
 }
 .card-tag.album { background: #d1fae5; color: #065f46; }
-.card-tag.concert { background: #fef3c7; color: #92400e; }
 
 /* ─── FOOTER ─── */
 .radar-footer {
@@ -352,13 +346,13 @@ a.card {
 
   <header class="radar-header">
     <div class="radar-wordmark">Cadence<span>.</span></div>
-    <div class="radar-tagline">New releases and London gigs for your top artists</div>
+    <div class="radar-tagline">New albums and EPs from your favourite artists, and the ones you haven't found yet</div>
   </header>
 
   <!-- SETTINGS -->
   <section class="settings-card" id="settings-section">
     <div class="settings-title">Settings</div>
-    <div class="settings-desc">Connect your Last.fm account and add any extra artists you want tracked.</div>
+    <div class="settings-desc">Connect your Last.fm account and add any extra artists you want tracked. We'll also pull in similar artists and genres you listen to for wider discovery.</div>
 
     <div class="field-group">
       <label class="field-label" for="lastfm-username">Last.fm username</label>
@@ -378,7 +372,7 @@ a.card {
 
     <div class="settings-actions">
       <button type="button" class="btn-sm" id="save-settings-btn">Save settings</button>
-      <button type="button" class="btn-primary" id="fetch-data-btn">Scan for releases &amp; gigs</button>
+      <button type="button" class="btn-primary" id="fetch-data-btn">Scan for new releases</button>
     </div>
   </section>
 
@@ -393,19 +387,19 @@ a.card {
   <!-- LOADING -->
   <div class="loading" id="loading-indicator">
     <div class="spinner"></div>
-    <span>Scanning for new releases and gigs&hellip;</span>
+    <span>Scanning your library and related artists for new releases&hellip;</span>
   </div>
 
   <!-- FEED -->
   <section id="feed-section">
     <div class="feed-section-title">Feed</div>
     <div class="feed" id="feed">
-      <div class="feed-empty">No results yet. Add some artists above and hit "Scan for releases &amp; gigs".</div>
+      <div class="feed-empty">No results yet. Add some artists above and hit "Scan for new releases".</div>
     </div>
   </section>
 
   <footer class="radar-footer">
-    Cadence &mdash; data pulled live from Last.fm, iTunes &amp; Bandsintown
+    Cadence &mdash; data pulled live from Last.fm &amp; iTunes
   </footer>
 
 </div>
@@ -602,17 +596,37 @@ a.card {
   // ---------------------------------------------------
   // Fill these in with your own keys. See each API's docs for how to obtain them:
   //   Last.fm:      https://www.last.fm/api/account/create
-  //   Bandsintown:  https://artists.bandsintown.com/support/api-installation  (app_id)
   //   Apple/iTunes: no key required — the Search API is open and unauthenticated.
 
   const LASTFM_API_KEY = '8fc74a20c12323af30c989967184a326';
-  const BANDSINTOWN_APP_ID = 'YOUR_BANDSINTOWN_APP_ID_HERE';
 
   // Storefront used for iTunes release lookups.
   const ITUNES_COUNTRY = 'GB';
 
-  // How recent a release has to be (in days) to count as "new".
-  const NEW_RELEASE_WINDOW_DAYS = 30;
+  // How far back a release can be and still count as "new" (in months).
+  // Releases dated in the future than today count as "Upcoming" with no
+  // separate cutoff — anything announced shows up.
+  const NEW_RELEASE_WINDOW_MONTHS = 6;
+
+  // Releases with this many tracks or fewer are treated as singles and
+  // excluded entirely — we only want albums and EPs.
+  const SINGLE_TRACK_COUNT_MAX = 2;
+  // Releases at or under this track count (but above the single cutoff)
+  // are labelled "EP" rather than "Album".
+  const EP_TRACK_COUNT_MAX = 6;
+
+  // --- Discovery: how far beyond your literal top artists to search ---
+  // Number of your top Last.fm artists used as seeds for "similar artist" lookups.
+  const SIMILARITY_SEED_COUNT = 6;
+  // How many similar artists to pull per seed artist.
+  const SIMILAR_ARTISTS_PER_SEED = 3;
+  // How many of your top Last.fm tags (genres) to explore.
+  const TOP_TAGS_TO_EXPLORE = 5;
+  // How many artists to pull per explored genre/tag.
+  const ARTISTS_PER_TAG = 4;
+  // Hard cap on total artists scanned per run, regardless of how many are
+  // discovered above — keeps scan time reasonable given iTunes throttling.
+  const MAX_ARTISTS_TO_SCAN = 40;
 
   // iTunes' Search API doesn't publish a hard rate limit, but it's known to
   // throttle bursts of requests from the same client. Rather than firing off
@@ -671,12 +685,93 @@ a.card {
   }
 
   /**
-   * Finds new album/single releases for a given artist via Apple's iTunes
+   * Fetches artists similar to a given artist from Last.fm — used to widen
+   * the scan beyond your literal top artists to acts that align with your taste.
+   * @param {string} artistName
+   * @param {number} [limit=5]
+   * @returns {Promise<string[]>}
+   */
+  async function fetchSimilarArtists(artistName, limit = 5) {
+    const url = new URL('https://ws.audioscrobbler.com/2.0/');
+    url.searchParams.set('method', 'artist.getsimilar');
+    url.searchParams.set('artist', artistName);
+    url.searchParams.set('limit', String(limit));
+    url.searchParams.set('api_key', LASTFM_API_KEY);
+    url.searchParams.set('format', 'json');
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      throw new Error(`Last.fm error (${res.status}): could not fetch similar artists for "${artistName}"`);
+    }
+    const data = await res.json();
+    if (data.error) {
+      throw new Error(`Last.fm error: ${data.message || 'unknown error'}`);
+    }
+    const similar = data.similarartists?.artist || [];
+    return similar.map(a => a.name).filter(Boolean);
+  }
+
+  /**
+   * Fetches a user's most-listened-to tags (genres) from Last.fm.
+   * @param {string} username
+   * @param {number} [limit=5]
+   * @returns {Promise<string[]>}
+   */
+  async function fetchUserTopTags(username, limit = 5) {
+    const url = new URL('https://ws.audioscrobbler.com/2.0/');
+    url.searchParams.set('method', 'user.gettoptags');
+    url.searchParams.set('user', username);
+    url.searchParams.set('api_key', LASTFM_API_KEY);
+    url.searchParams.set('format', 'json');
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      throw new Error(`Last.fm error (${res.status}): could not fetch top tags for "${username}"`);
+    }
+    const data = await res.json();
+    if (data.error) {
+      throw new Error(`Last.fm error: ${data.message || 'unknown error'}`);
+    }
+    const tags = data.toptags?.tag || [];
+    return tags.slice(0, limit).map(t => t.name).filter(Boolean);
+  }
+
+  /**
+   * Fetches top artists for a given genre/tag from Last.fm — used to widen
+   * the scan to artists that share genres you listen to, even if you've
+   * never scrobbled them.
+   * @param {string} tag
+   * @param {number} [limit=5]
+   * @returns {Promise<string[]>}
+   */
+  async function fetchTopArtistsForTag(tag, limit = 5) {
+    const url = new URL('https://ws.audioscrobbler.com/2.0/');
+    url.searchParams.set('method', 'tag.gettopartists');
+    url.searchParams.set('tag', tag);
+    url.searchParams.set('limit', String(limit));
+    url.searchParams.set('api_key', LASTFM_API_KEY);
+    url.searchParams.set('format', 'json');
+
+    const res = await fetch(url.toString());
+    if (!res.ok) {
+      throw new Error(`Last.fm error (${res.status}): could not fetch top artists for tag "${tag}"`);
+    }
+    const data = await res.json();
+    if (data.error) {
+      throw new Error(`Last.fm error: ${data.message || 'unknown error'}`);
+    }
+    const artists = data.topartists?.artist || [];
+    return artists.map(a => a.name).filter(Boolean);
+  }
+
+  /**
+   * Finds new album/EP releases for a given artist via Apple's iTunes
    * Search API (no auth required), released within the last
-   * NEW_RELEASE_WINDOW_DAYS days. Requests are throttled through
+   * NEW_RELEASE_WINDOW_MONTHS months, or announced for a future date.
+   * Singles are excluded entirely. Requests are throttled through
    * queueItunesRequest() to avoid bursting the API.
    * @param {string} artistName
-   * @returns {Promise<Array<{artist: string, name: string, releaseDate: string, type: string, url: string}>>}
+   * @returns {Promise<Array<{id: string, artist: string, name: string, releaseDate: string, type: string, url: string}>>}
    */
   async function fetchNewReleases(artistName) {
     if (!artistName) return [];
@@ -695,15 +790,22 @@ a.card {
 
       const data = await res.json();
       const results = data.results || [];
-      const cutoff = Date.now() - NEW_RELEASE_WINDOW_DAYS * 24 * 60 * 60 * 1000;
+
+      const cutoffDate = new Date();
+      cutoffDate.setMonth(cutoffDate.getMonth() - NEW_RELEASE_WINDOW_MONTHS);
+      const cutoff = cutoffDate.getTime();
 
       return results
         .filter(r => r.collectionType === 'Album' && r.releaseDate)
         // iTunes search matching is fuzzy and can surface compilations or
         // other artists' collaborations — keep only exact artist credits.
         .filter(r => (r.artistName || '').toLowerCase() === artistName.toLowerCase())
+        // Exclude singles entirely — only albums and EPs make the cut.
+        .filter(r => !r.trackCount || r.trackCount > SINGLE_TRACK_COUNT_MAX)
         .filter(r => {
           const releaseTime = new Date(r.releaseDate).getTime();
+          // No upper bound: future-dated (announced/pre-order) releases
+          // are kept too, and get sorted into "Upcoming" later.
           return !Number.isNaN(releaseTime) && releaseTime >= cutoff;
         })
         .map(r => ({
@@ -711,51 +813,12 @@ a.card {
           artist: artistName,
           name: r.collectionName,
           releaseDate: r.releaseDate,
-          // iTunes doesn't label singles distinctly; a low track count is a
-          // reasonable proxy.
-          type: (r.trackCount && r.trackCount <= 3) ? 'single' : 'album',
+          // Singles are already filtered out above; anything left is
+          // either a short-form EP or a full album, by track count.
+          type: (r.trackCount && r.trackCount <= EP_TRACK_COUNT_MAX) ? 'ep' : 'album',
           url: r.collectionViewUrl || ''
         }));
     });
-  }
-
-  /**
-   * Finds upcoming London concerts for a given artist via Bandsintown.
-   * Bandsintown returns ALL of an artist's upcoming events worldwide in one
-   * call (no server-side location filter), so we filter down to London here.
-   * @param {string} artistName
-   * @returns {Promise<Array<{artist: string, venue: string, date: string, url: string}>>}
-   */
-  async function fetchLondonConcerts(artistName) {
-    if (!artistName) return [];
-
-    // Fail fast if no real app_id has been set yet, rather than hammering
-    // the API with 20 doomed requests on every scan.
-    if (!BANDSINTOWN_APP_ID || BANDSINTOWN_APP_ID.startsWith('YOUR_')) {
-      throw new Error('Bandsintown app_id not configured');
-    }
-
-    const url = new URL(`https://rest.bandsintown.com/artists/${encodeURIComponent(artistName)}/events`);
-    url.searchParams.set('app_id', BANDSINTOWN_APP_ID);
-    url.searchParams.set('date', 'upcoming');
-
-    const res = await fetch(url.toString());
-    if (!res.ok) {
-      throw new Error(`Bandsintown error (${res.status}): could not fetch events for "${artistName}"`);
-    }
-    const events = await res.json();
-    if (!Array.isArray(events)) return [];
-
-    // Keep only events whose venue city is London (case-insensitive, and
-    // tolerant of "Greater London" / "London, England" style values).
-    return events
-      .filter(event => (event.venue?.city || '').toLowerCase().includes('london'))
-      .map(event => ({
-        artist: artistName,
-        venue: event.venue?.name || 'Venue TBA',
-        date: event.datetime || '',
-        url: event.url || ''
-      }));
   }
 
   // ---------------------------------------------------
@@ -786,11 +849,17 @@ a.card {
   }
 
   /**
-   * Builds the combined, de-duplicated list of artists to scan:
-   * Last.fm top artists (if a username is set) + manually added artists.
+   * Builds the expanded, de-duplicated list of artists to scan:
+   * - Manually added artists (always included)
+   * - Last.fm top artists (if a username is set)
+   * - Artists similar to your top artists (Last.fm "similar artist" lookups)
+   * - Artists matching your top genres/tags (Last.fm tag-based lookups)
+   * Capped at MAX_ARTISTS_TO_SCAN to keep scan time reasonable, prioritised
+   * in the order above (manual + literal top artists are never squeezed out
+   * by discovery additions).
    * @returns {Promise<string[]>}
    */
-  async function getCombinedArtistList() {
+  async function getDiscoveryArtistList() {
     let topArtists = [];
 
     if (STATE.lastfmUsername) {
@@ -804,7 +873,38 @@ a.card {
       }
     }
 
-    const combined = [...topArtists, ...STATE.manualArtists];
+    const discovered = new Set();
+
+    if (STATE.lastfmUsername && topArtists.length) {
+      // Similar artists, seeded from your most-listened-to bands.
+      const seeds = topArtists.slice(0, SIMILARITY_SEED_COUNT);
+      await Promise.all(seeds.map(async seed => {
+        try {
+          const similar = await fetchSimilarArtists(seed, SIMILAR_ARTISTS_PER_SEED);
+          similar.forEach(name => discovered.add(name));
+        } catch (err) {
+          console.warn(`Could not fetch similar artists for "${seed}":`, err);
+        }
+      }));
+
+      // Genre/tag-based exploration, seeded from your top tags.
+      try {
+        const tags = await fetchUserTopTags(STATE.lastfmUsername, TOP_TAGS_TO_EXPLORE);
+        await Promise.all(tags.map(async tag => {
+          try {
+            const tagArtists = await fetchTopArtistsForTag(tag, ARTISTS_PER_TAG);
+            tagArtists.forEach(name => discovered.add(name));
+          } catch (err) {
+            console.warn(`Could not fetch top artists for tag "${tag}":`, err);
+          }
+        }));
+      } catch (err) {
+        console.warn('Could not fetch top tags:', err);
+      }
+    }
+
+    // Manual + literal top artists come first so discovery never displaces them.
+    const combined = [...STATE.manualArtists, ...topArtists, ...discovered];
 
     // De-duplicate case-insensitively while preserving first-seen casing.
     const seen = new Set();
@@ -816,22 +916,22 @@ a.card {
         deduped.push(name);
       }
     }
-    return deduped;
+    return deduped.slice(0, MAX_ARTISTS_TO_SCAN);
   }
 
   /**
-   * Main orchestrator. Triggered by the "Scan for releases & gigs" button.
-   * Shows a loading state, resolves the artist list, fetches new releases
-   * and London concerts for every artist (in parallel, isolating failures
-   * per-artist so one bad lookup doesn't sink the whole scan), then hands
-   * the aggregated, sorted results off to renderFeed().
+   * Main orchestrator. Triggered by the "Scan for new releases" button.
+   * Shows a loading state, resolves the (discovery-expanded) artist list,
+   * fetches new releases for every artist (isolating failures per-artist so
+   * one bad lookup doesn't sink the whole scan), then hands the aggregated
+   * results off to renderFeed(), which splits them into Recent/Upcoming.
    */
   async function fetchAndDisplayData() {
     setLoading(true);
     const scanWarnings = new Set();
 
     try {
-      const artists = await getCombinedArtistList();
+      const artists = await getDiscoveryArtistList();
 
       if (!artists.length) {
         showFeedMessage('No artists to scan yet. Add a Last.fm username or an artist above, then try again.');
@@ -839,31 +939,18 @@ a.card {
       }
 
       const perArtistResults = await Promise.all(
-        artists.map(async artist => {
-          const [releases, concerts] = await Promise.all([
-            fetchNewReleases(artist).catch(err => {
-              console.warn(`Skipping releases for "${artist}":`, err);
-              scanWarnings.add('iTunes (new releases)');
-              return [];
-            }),
-            fetchLondonConcerts(artist).catch(err => {
-              console.warn(`Skipping concerts for "${artist}":`, err);
-              scanWarnings.add('Bandsintown (concerts)');
-              return [];
-            })
-          ]);
-          return { releases, concerts };
-        })
+        artists.map(artist =>
+          fetchNewReleases(artist).catch(err => {
+            console.warn(`Skipping releases for "${artist}":`, err);
+            scanWarnings.add('iTunes (new releases)');
+            return [];
+          })
+        )
       );
 
-      const albums = perArtistResults.flatMap(r => r.releases);
-      const concerts = perArtistResults.flatMap(r => r.concerts);
+      const releases = perArtistResults.flat();
 
-      // Newest releases first, soonest concerts first.
-      albums.sort((a, b) => new Date(b.releaseDate) - new Date(a.releaseDate));
-      concerts.sort((a, b) => new Date(a.date) - new Date(b.date));
-
-      renderFeed(albums, concerts, scanWarnings);
+      renderFeed(releases, scanWarnings);
 
     } catch (err) {
       console.error('Scan failed:', err);
@@ -872,6 +959,7 @@ a.card {
       setLoading(false);
     }
   }
+
 
   // ---------------------------------------------------
   // STEP 5: RENDERING THE FEED
@@ -901,7 +989,7 @@ a.card {
    * circular button toggles the release in/out of the To Listen pool.
    */
   function buildAlbumCardHtml(album) {
-    const typeLabel = album.type === 'single' ? 'Single' : 'Album';
+    const typeLabel = album.type === 'ep' ? 'EP' : 'Album';
     const added = isInToListen(album.id);
     const titleHtml = album.url
       ? `<a href="${escapeHtml(album.url)}" target="_blank" rel="noopener">${escapeHtml(album.name)}</a>`
@@ -932,7 +1020,7 @@ a.card {
    * definition, already been added.
    */
   function buildToListenCardHtml(release) {
-    const typeLabel = release.type === 'single' ? 'Single' : 'Album';
+    const typeLabel = release.type === 'ep' ? 'EP' : 'Album';
     const titleHtml = release.url
       ? `<a href="${escapeHtml(release.url)}" target="_blank" rel="noopener">${escapeHtml(release.name)}</a>`
       : escapeHtml(release.name);
@@ -972,52 +1060,40 @@ a.card {
   }
 
   /**
-   * Builds the markup for a single London concert card.
-   * The whole card is a link out to the event on Bandsintown (if available).
-   */
-  function buildConcertCardHtml(concert) {
-    const tag = `<span class="card-tag concert">Concert</span>`;
-    const inner = `
-      <div class="card-art">🎤</div>
-      <div class="card-info">
-        <div class="card-title">${escapeHtml(concert.artist)}</div>
-        <div class="card-subtitle">${escapeHtml(concert.venue)} &middot; ${formatDate(concert.date)}</div>
-      </div>
-      ${tag}
-    `;
-    return concert.url
-      ? `<a class="card" href="${escapeHtml(concert.url)}" target="_blank" rel="noopener">${inner}</a>`
-      : `<div class="card">${inner}</div>`;
-  }
-
-  /**
-   * Renders the aggregated, sorted albums and concerts into the #feed
-   * container as two labelled groups (whichever groups actually have
-   * results). Falls back to the existing empty-state message if there's
-   * nothing to show at all. If any data sources failed for every artist
-   * (e.g. a blocked/CORS-restricted API call), that's surfaced as a visible
-   * note rather than only being logged to the console.
-   * @param {Array} albums - from fetchNewReleases(), already sorted newest-first
-   * @param {Array} concerts - from fetchLondonConcerts(), already sorted soonest-first
+   * Renders the aggregated releases into the #feed container, split into
+   * two labelled groups: "Recent releases" (already out) and "Upcoming
+   * releases" (announced but not out yet), whichever groups actually have
+   * results. Falls back to the existing empty-state message if there's
+   * nothing to show at all. If iTunes failed for every artist, that's
+   * surfaced as a visible note rather than only being logged to the console.
+   * @param {Array} releases - from fetchNewReleases(), unsorted/unfiltered by date
    * @param {Set<string>} [warnings] - names of sources that failed for at least one artist
    */
-  function renderFeed(albums, concerts, warnings) {
+  function renderFeed(releases, warnings) {
     const feedEl = document.getElementById('feed');
     if (!feedEl) return;
 
     // Refresh the lookup used by the To Listen toggle buttons.
     _albumLookup = {};
-    albums.forEach(a => { _albumLookup[a.id] = a; });
+    releases.forEach(r => { _albumLookup[r.id] = r; });
+
+    const now = Date.now();
+    const recent = releases
+      .filter(r => new Date(r.releaseDate).getTime() <= now)
+      .sort((a, b) => new Date(b.releaseDate) - new Date(a.releaseDate)); // newest first
+    const upcoming = releases
+      .filter(r => new Date(r.releaseDate).getTime() > now)
+      .sort((a, b) => new Date(a.releaseDate) - new Date(b.releaseDate)); // soonest first
 
     const warningHtml = (warnings && warnings.size)
-      ? `<div class="feed-empty" style="margin-top: ${(albums.length || concerts.length) ? '16px' : '0'};">
+      ? `<div class="feed-empty" style="margin-top: ${(recent.length || upcoming.length) ? '16px' : '0'};">
            Heads up: couldn't reach ${escapeHtml([...warnings].join(' and '))} for one or more artists.
            Open your browser's console (F12) for the full error — this is often a CORS or invalid-key issue.
          </div>`
       : '';
 
-    if (!albums.length && !concerts.length) {
-      showFeedMessage('No new releases or London gigs found for your artists right now. Check back soon.');
+    if (!recent.length && !upcoming.length) {
+      showFeedMessage('No new albums or EPs found for your artists in this window. Check back soon.');
       if (warningHtml) {
         feedEl.insertAdjacentHTML('beforeend', warningHtml);
       }
@@ -1026,15 +1102,15 @@ a.card {
 
     let html = '';
 
-    if (albums.length) {
-      html += `<div class="feed-section-title">New releases</div>`;
-      html += albums.map(buildAlbumCardHtml).join('');
+    if (recent.length) {
+      html += `<div class="feed-section-title">Recent releases</div>`;
+      html += recent.map(buildAlbumCardHtml).join('');
     }
 
-    if (concerts.length) {
-      const spacer = albums.length ? ' style="margin-top: 24px;"' : '';
-      html += `<div class="feed-section-title"${spacer}>London gigs</div>`;
-      html += concerts.map(buildConcertCardHtml).join('');
+    if (upcoming.length) {
+      const spacer = recent.length ? ' style="margin-top: 24px;"' : '';
+      html += `<div class="feed-section-title"${spacer}>Upcoming releases</div>`;
+      html += upcoming.map(buildAlbumCardHtml).join('');
     }
 
     html += warningHtml;
